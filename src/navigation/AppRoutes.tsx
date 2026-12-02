@@ -17,6 +17,8 @@ import SearchPage from "../pages/SearchPage";
 import LoginPage from "../pages/LoginPage";
 import OfferPage from "../pages/OfferPage";
 import CompanyCalendar from "../pages/CompanyCalendar";
+import DeveloperWorkReport from "../components/DeveloperWorkReport";
+
 import AppLayout from "../components/AppLayout";
 import LeaveRequest from "../pages/LeaveRequest";
 import NotificationPage from "../pages/NotificationPage";
@@ -89,8 +91,10 @@ const AppRoutes = () => {
             {/* User Management */}
             <Route path="/users" element={<UserManagement />} />
 
+            {/* Manage */}
             <Route path="/manage" element={<ManagePage />} />
 
+            {/* Management Modules */}
             <Route path="/offers" element={<OfferPage />} />
 
             <Route
@@ -102,8 +106,21 @@ const AppRoutes = () => {
 
             <Route path="/notifications" element={<NotificationPage />} />
 
-            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/leave" element={<LeaveRequest />} />
+
+            <Route
+              path="/developer-work-reports"
+              element={<DeveloperWorkReport />}
+            />
+
+            {/* Add the actual Attendance History page here when available. */}
+            <Route
+              path="/attendance-history"
+              element={<Page title="Attendance History" />}
+            />
+
+            {/* Account */}
+            <Route path="/profile" element={<ProfilePage />} />
 
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

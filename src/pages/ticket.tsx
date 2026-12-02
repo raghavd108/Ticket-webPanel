@@ -13,9 +13,26 @@ type TicketStatus = {
 
 type Employee = {
   id: string;
+  _id?: string;
   userName: string;
   email?: string;
   designation?: string | null;
+};
+
+type TicketActivity = {
+  id?: string;
+  _id?: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  remark?: string | null;
+  createdAt: string;
+  actor?: {
+    id?: string;
+    userName?: string;
+    name?: string;
+    designation?: string | null;
+    role?: string;
+  } | null;
 };
 
 type Ticket = {
@@ -62,12 +79,13 @@ const normalizeStatus = (status: string) =>
 const OPEN_STATUSES = ["pending", "assigned"];
 const COMPLETED_STATUSES = ["work-completed", "release-updated"];
 
-const formatDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+const formatDate = (date: string) => {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  const day = String(parsed.getDate()).padStart(2, "0");
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  return `${day}-${month}-${parsed.getFullYear()}`;
+};
 
 const formatTime = (date: string) =>
   new Date(date).toLocaleTimeString("en-IN", {
@@ -154,9 +172,26 @@ export default function Tickets() {
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [savingTicketUpdate, setSavingTicketUpdate] = useState(false);
+  const [ticketActivities, setTicketActivities] = useState<TicketActivity[]>(
+    [],
+  );
+  const [loadingActivities, setLoadingActivities] = useState(false);
+  const [activityError, setActivityError] = useState("");
+  const [ticketRemark, setTicketRemark] = useState("");
+  const [pendingStatusCode, setPendingStatusCode] = useState("");
 
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [attachmentPreview, setAttachmentPreview] = useState("");
+
+  useEffect(() => {
+    if (
+      isAdmin ||
+      (isEmployee && user?.permissions?.canAssignTickets === true)
+    ) {
+      setStatusFilter("pending");
+    }
+  }, [isAdmin, isEmployee, user?.permissions?.canAssignTickets]);
 
   // --------------------------------------------------
   // FETCH TICKETS
@@ -212,6 +247,23 @@ export default function Tickets() {
     }
   };
 
+  // Mobile parity: automatically request the next page as the user nears
+  // the bottom of the web ticket list. The Load more button remains as fallback.
+  useEffect(() => {
+    const handleScroll = () => {
+      const nearBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 320;
+
+      if (nearBottom && hasMore && !loading && !loadingMore) {
+        fetchTickets(page + 1, true);
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [hasMore, loading, loadingMore, page]);
+
   // --------------------------------------------------
   // FETCH STATUSES
   // --------------------------------------------------
@@ -231,6 +283,12 @@ export default function Tickets() {
   useEffect(() => {
     fetchTickets(1);
     fetchStatuses();
+
+    const handleFocus = () => {
+      fetchTickets(1);
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
   }, []);
 
   // --------------------------------------------------
@@ -445,14 +503,20 @@ export default function Tickets() {
 
   const openDetails = async (ticket: Ticket) => {
     setSelectedTicket(ticket);
+    setPendingStatusCode(normalizeStatus(ticket.status));
+    setTicketRemark("");
+    setTicketActivities([]);
+    setActivityError("");
 
     setSelectedEmployeeId(
-      ticket.assignedEmployeeId ?? ticket.assignedEmployee?.id ?? "",
+      ticket.assignedEmployeeId ??
+        ticket.assignedEmployee?.id ??
+        ticket.assignedEmployee?._id ??
+        "",
     );
 
-    if (canAssign) {
-      await fetchEmployees(ticket._id);
-    }
+    await fetchTicketActivity(ticket._id);
+    if (canAssign) await fetchEmployees(ticket._id);
   };
 
   // --------------------------------------------------
@@ -491,25 +555,71 @@ export default function Tickets() {
   };
 
   // --------------------------------------------------
-  // UPDATE STATUS
+  // TICKET ACTIVITY HISTORY
   // --------------------------------------------------
 
-  const updateStatus = async (statusCode: string) => {
+  const fetchTicketActivity = async (ticketId: string) => {
+    try {
+      setLoadingActivities(true);
+      setActivityError("");
+
+      const response = await api.get(`/complain/${ticketId}/activity`);
+      const payload = response.data;
+      const rows = Array.isArray(payload)
+        ? payload
+        : (payload?.activity ??
+          payload?.activities ??
+          payload?.activityLogs ??
+          payload?.logs ??
+          payload?.data ??
+          []);
+
+      setTicketActivities(Array.isArray(rows) ? rows : []);
+    } catch (err: any) {
+      setTicketActivities([]);
+      setActivityError(
+        err.response?.data?.message || "Unable to load ticket activity.",
+      );
+    } finally {
+      setLoadingActivities(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // UPDATE STATUS / ADD REMARK
+  // --------------------------------------------------
+
+  const updateStatus = async (statusCode: string, remark = "") => {
     if (!selectedTicket) return;
 
+    const cleanRemark = remark.trim();
+    const currentStatus = normalizeStatus(selectedTicket.status);
+    const nextStatus = normalizeStatus(statusCode || currentStatus);
+    const statusChanged = Boolean(nextStatus && nextStatus !== currentStatus);
+
+    if (!statusChanged && !cleanRemark) {
+      alert("Select a new status or enter a remark.");
+      return;
+    }
+
     try {
+      setSavingTicketUpdate(true);
       setUpdatingStatus(true);
+
+      const body: { status?: string; remark?: string } = {};
+      if (statusChanged) body.status = nextStatus;
+      if (cleanRemark) body.remark = cleanRemark;
 
       const response = await api.patch(
         `/complain/update-status/${selectedTicket._id}`,
-        { status: statusCode },
+        body,
       );
 
       const updated = response.data?.complaint
         ? normalizeTicket(response.data.complaint)
         : {
             ...selectedTicket,
-            status: statusCode,
+            ...(statusChanged ? { status: nextStatus } : {}),
           };
 
       setTickets((previous) =>
@@ -519,12 +629,20 @@ export default function Tickets() {
       );
 
       setSelectedTicket(updated);
+      setPendingStatusCode(normalizeStatus(updated.status));
+      setTicketRemark("");
+      await fetchTicketActivity(selectedTicket._id);
     } catch (err: any) {
-      alert(err.response?.data?.message || "Unable to update ticket status.");
+      alert(err.response?.data?.message || "Unable to save ticket update.");
     } finally {
+      setSavingTicketUpdate(false);
       setUpdatingStatus(false);
     }
   };
+
+  // --------------------------------------------------
+  // UNREAD NOTIFICATIONS
+  // --------------------------------------------------
 
   // --------------------------------------------------
   // ASSIGN / UNASSIGN TICKET
@@ -558,6 +676,7 @@ export default function Tickets() {
       } else {
         await fetchTickets(1);
       }
+      await fetchTicketActivity(selectedTicket._id);
     } catch (err: any) {
       alert(err.response?.data?.message || "Unable to assign ticket.");
     } finally {
@@ -597,7 +716,7 @@ export default function Tickets() {
       <style>{`
         .ticket-theme-page {
           color: var(--ticket-text);
-          color-scheme: light dark;
+          color-scheme: normal;
         }
         .ticket-theme-page .bg-white { background-color: var(--ticket-surface) !important; }
         .ticket-theme-page .bg-gray-50 { background-color: var(--ticket-bg) !important; }
@@ -666,17 +785,19 @@ export default function Tickets() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setRefreshing(true);
-            fetchTickets(1);
-          }}
-          disabled={refreshing}
-          className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
-        >
-          <span className={refreshing ? "animate-spin" : ""}>↻</span>
-          Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              setRefreshing(true);
+              fetchTickets(1);
+            }}
+            disabled={refreshing}
+            className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+          >
+            <span className={refreshing ? "animate-spin" : ""}>↻</span>
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* STATISTICS */}
@@ -1202,6 +1323,116 @@ export default function Tickets() {
                 )}
               </div>
 
+              {/* TICKET ACTIVITY HISTORY */}
+
+              <div className="rounded-xl border border-gray-200 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-gray-900">
+                      Activity history
+                    </h3>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Every status change, remark and assignment recorded for
+                      this ticket.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchTicketActivity(selectedTicket._id)}
+                    disabled={loadingActivities}
+                    className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-50"
+                  >
+                    {loadingActivities ? "Loading..." : "↻ Refresh"}
+                  </button>
+                </div>
+
+                {loadingActivities ? (
+                  <p className="py-6 text-center text-sm text-gray-500">
+                    Loading activity...
+                  </p>
+                ) : activityError ? (
+                  <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    <p>{activityError}</p>
+                    <button
+                      type="button"
+                      onClick={() => fetchTicketActivity(selectedTicket._id)}
+                      className="mt-2 font-semibold underline"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : ticketActivities.length === 0 ? (
+                  <p className="mt-4 rounded-lg border border-dashed border-gray-200 p-5 text-center text-sm text-gray-500">
+                    No activity has been recorded yet.
+                  </p>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    {ticketActivities.map((activity, index) => {
+                      const actorName =
+                        activity.actor?.userName ||
+                        activity.actor?.name ||
+                        "Unknown user";
+                      const previous = activity.previousStatus
+                        ? statuses.find(
+                            (item) =>
+                              normalizeStatus(item.code) ===
+                              normalizeStatus(activity.previousStatus || ""),
+                          )?.name || activity.previousStatus
+                        : "";
+                      const next = activity.newStatus
+                        ? statuses.find(
+                            (item) =>
+                              normalizeStatus(item.code) ===
+                              normalizeStatus(activity.newStatus || ""),
+                          )?.name || activity.newStatus
+                        : "";
+
+                      return (
+                        <div
+                          key={
+                            activity.id ||
+                            activity._id ||
+                            `${activity.createdAt}-${index}`
+                          }
+                          className="relative flex gap-3"
+                        >
+                          <div className="flex w-3 shrink-0 flex-col items-center">
+                            <span className="mt-1.5 h-2.5 w-2.5 rounded-full bg-(--ticket-primary)" />
+                            {index !== ticketActivities.length - 1 && (
+                              <span className="mt-1 w-px flex-1 bg-gray-200" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                            <p className="text-sm font-semibold text-gray-900">
+                              {actorName}
+                              {activity.actor?.designation
+                                ? ` · ${activity.actor.designation}`
+                                : ""}
+                            </p>
+                            {(previous || next) && (
+                              <p className="mt-1 text-sm text-gray-700">
+                                {previous
+                                  ? `${previous} → ${next}`
+                                  : `Status set to ${next}`}
+                              </p>
+                            )}
+                            {activity.remark && (
+                              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-700">
+                                {activity.remark}
+                              </p>
+                            )}
+                            <p className="mt-2 text-xs text-gray-500">
+                              {formatDate(activity.createdAt)} ·{" "}
+                              {formatTime(activity.createdAt)}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* PROGRESS */}
 
               <div>
@@ -1267,7 +1498,7 @@ export default function Tickets() {
                 <div className="rounded-xl border border-gray-200 p-5">
                   <h3 className="font-semibold text-gray-900">Manage ticket</h3>
                   <p className="mt-1 text-xs text-gray-500">
-                    Update the ticket workflow status.
+                    Update the workflow status or add a work remark.
                   </p>
 
                   <label className="mt-4 block text-xs font-semibold text-gray-600">
@@ -1275,9 +1506,12 @@ export default function Tickets() {
                   </label>
 
                   <select
-                    value={normalizeStatus(selectedTicket.status)}
-                    disabled={updatingStatus}
-                    onChange={(e) => updateStatus(e.target.value)}
+                    value={
+                      pendingStatusCode ||
+                      normalizeStatus(selectedTicket.status)
+                    }
+                    disabled={savingTicketUpdate}
+                    onChange={(e) => setPendingStatusCode(e.target.value)}
                     className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-gray-400 disabled:opacity-50"
                   >
                     {statuses.map((status) => (
@@ -1290,11 +1524,32 @@ export default function Tickets() {
                     ))}
                   </select>
 
-                  {updatingStatus && (
-                    <p className="mt-2 text-xs text-gray-400">
-                      Updating status...
-                    </p>
-                  )}
+                  <label className="mt-4 block text-xs font-semibold text-gray-600">
+                    Update remark
+                  </label>
+                  <textarea
+                    value={ticketRemark}
+                    onChange={(e) => setTicketRemark(e.target.value)}
+                    disabled={savingTicketUpdate}
+                    rows={4}
+                    placeholder="Write what was done or what changed..."
+                    className="mt-2 w-full resize-y rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-gray-400 disabled:opacity-50"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStatus(
+                        pendingStatusCode ||
+                          normalizeStatus(selectedTicket.status),
+                        ticketRemark,
+                      )
+                    }
+                    disabled={savingTicketUpdate}
+                    className="mt-4 rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-gray-700 disabled:opacity-50"
+                  >
+                    {savingTicketUpdate ? "Saving..." : "Save update"}
+                  </button>
                 </div>
               )}
 
@@ -1342,17 +1597,24 @@ export default function Tickets() {
                         </p>
                       )}
 
-                      <button
-                        onClick={assignTicket}
-                        disabled={assigning}
-                        className="mt-4 rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-gray-700 disabled:opacity-50"
-                      >
-                        {assigning
-                          ? "Saving..."
-                          : selectedEmployeeId
-                            ? "Save assignment"
-                            : "Remove assignment"}
-                      </button>
+                      {(selectedEmployeeId ||
+                        selectedTicket.assignedEmployeeId ||
+                        selectedTicket.assignedEmployee) && (
+                        <button
+                          onClick={assignTicket}
+                          disabled={assigning}
+                          className="mt-4 rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-gray-700 disabled:opacity-50"
+                        >
+                          {assigning
+                            ? "Saving..."
+                            : selectedEmployeeId
+                              ? selectedTicket.assignedEmployeeId ||
+                                selectedTicket.assignedEmployee
+                                ? "Reassign employee"
+                                : "Assign employee"
+                              : "Remove assignment"}
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

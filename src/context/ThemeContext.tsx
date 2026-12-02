@@ -19,6 +19,7 @@ export interface Theme {
   primaryDark: string;
   primarySoft: string;
   softPrimary: string;
+  accent: string;
 
   blue: string;
   blueSoft: string;
@@ -56,99 +57,123 @@ interface ThemeContextType {
   setDarkMode: (value: boolean) => void;
 }
 
+// ==========================================
+// LIGHT THEME - SAME AS MOBILE
+// ==========================================
+
 const lightTheme: Theme = {
-  background: "#F7F6F2",
+  background: "#F4F7FC",
 
   white: "#FFFFFF",
   everWhite: "#FFFFFF",
 
-  ink: "#242720",
-  text: "#242720",
-  muted: "#777D72",
-  light: "#A7ADA4",
+  ink: "#14213D",
+  text: "#14213D",
+  muted: "#5B6B85",
+  light: "#8593A8",
 
-  primary: "#A47745",
-  primaryDark: "#805A32",
-  primarySoft: "#F5EDE2",
-  softPrimary: "#F5EDE2",
+  primary: "#0B3B8C",
+  primaryDark: "#072A66",
+  primarySoft: "#E6EEFA",
+  softPrimary: "#E6EEFA",
 
-  blue: "#4FA3D1",
-  blueSoft: "#E8F4FA",
+  accent: "#F7931E",
 
-  coral: "#C34D4D",
-  coralSoft: "#FCECEC",
+  blue: "#1B65C7",
+  blueSoft: "#E7F0FC",
 
-  orange: "#A66C13",
-  orangeSoft: "#FFF3D9",
+  coral: "#C0392B",
+  coralSoft: "#FCEAE8",
 
-  green: "#238653",
-  greenSoft: "#E7F5EC",
+  orange: "#B45309",
+  orangeSoft: "#FEF1E2",
 
-  success: "#238653",
-  successSoft: "#E7F5EC",
+  green: "#1E7B4C",
+  greenSoft: "#E5F4EC",
 
-  danger: "#C34D4D",
-  dangerSoft: "#FCECEC",
+  success: "#1E7B4C",
+  successSoft: "#E5F4EC",
 
-  warning: "#A66C13",
-  warningSoft: "#FFF3D9",
+  danger: "#C0392B",
+  dangerSoft: "#FCEAE8",
+
+  warning: "#8A5A00",
+  warningSoft: "#FFF6D6",
 
   input: "#FFFFFF",
 
-  border: "#E6E5DD",
-  divider: "#ECEBE5",
+  border: "#DCE3EE",
+  divider: "#E9EEF5",
 
-  dark: "#242720",
+  dark: "#0A1630",
 };
+
+// ==========================================
+// DARK THEME - SAME AS MOBILE
+// ==========================================
 
 const darkTheme: Theme = {
-  background: "#151715",
+  background: "#0A1220",
 
-  white: "#202320",
+  white: "#131D30",
   everWhite: "#FFFFFF",
 
-  ink: "#F4F4EF",
-  text: "#F4F4EF",
-  muted: "#A7ADA4",
-  light: "#777D72",
+  ink: "#EEF2F8",
+  text: "#EEF2F8",
+  muted: "#9AA8BF",
+  light: "#7A8AA3",
 
-  primary: "#A47745",
-  primaryDark: "#C29460",
-  primarySoft: "#3A3025",
-  softPrimary: "#3A3025",
+  primary: "#3B7BE8",
+  primaryDark: "#9CC3FF",
+  primarySoft: "#18305A",
+  softPrimary: "#18305A",
 
-  blue: "#62B5E5",
-  blueSoft: "#1C3445",
+  accent: "#F7931E",
 
-  coral: "#F07870",
-  coralSoft: "#3D2525",
+  blue: "#5BB4F0",
+  blueSoft: "#102E44",
 
-  orange: "#FFB74D",
-  orangeSoft: "#3D3320",
+  coral: "#FF7A6E",
+  coralSoft: "#3A1F24",
 
-  green: "#43B98D",
-  greenSoft: "#1D3829",
+  orange: "#FFA94D",
+  orangeSoft: "#3A2A17",
 
-  success: "#43B98D",
-  successSoft: "#1D3829",
+  green: "#5CC98F",
+  greenSoft: "#143326",
 
-  danger: "#F07870",
-  dangerSoft: "#3D2525",
+  success: "#5CC98F",
+  successSoft: "#143326",
 
-  warning: "#FFB74D",
-  warningSoft: "#3D3320",
+  danger: "#FF7A6E",
+  dangerSoft: "#3A1F24",
 
-  input: "#202320",
+  warning: "#F5C451",
+  warningSoft: "#3A3016",
 
-  border: "#3A4039",
-  divider: "#2B302A",
+  input: "#0F1A2B",
 
-  dark: "#0D100D",
+  border: "#26344D",
+  divider: "#1C283D",
+
+  dark: "#050A14",
 };
+
+// ==========================================
+// STORAGE
+// ==========================================
 
 const STORAGE_KEY = "sp-support-theme";
 
+// ==========================================
+// THEME CONTEXT
+// ==========================================
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+
+// ==========================================
+// APPLY THEME TO DOCUMENT
+// ==========================================
 
 const applyThemeToDocument = (theme: Theme, isDarkMode: boolean) => {
   if (typeof document === "undefined") return;
@@ -156,7 +181,9 @@ const applyThemeToDocument = (theme: Theme, isDarkMode: boolean) => {
   const root = document.documentElement;
 
   root.classList.toggle("dark", isDarkMode);
+
   root.dataset.theme = isDarkMode ? "dark" : "light";
+
   root.style.colorScheme = isDarkMode ? "dark" : "light";
 
   Object.entries(theme).forEach(([key, value]) => {
@@ -168,6 +195,10 @@ const applyThemeToDocument = (theme: Theme, isDarkMode: boolean) => {
     root.style.setProperty(cssVariable, value);
   });
 };
+
+// ==========================================
+// THEME PROVIDER
+// ==========================================
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -188,7 +219,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     try {
       localStorage.setItem(STORAGE_KEY, isDarkMode ? "dark" : "light");
     } catch {
-      // Theme continues working even if storage is unavailable.
+      // Theme continues working if storage is unavailable.
     }
   }, [theme, isDarkMode]);
 
@@ -216,6 +247,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     </ThemeContext.Provider>
   );
 };
+
+// ==========================================
+// CUSTOM THEME HOOK
+// ==========================================
 
 export const useTheme = (): ThemeContextType => {
   const context = useContext(ThemeContext);

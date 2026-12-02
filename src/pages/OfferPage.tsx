@@ -78,6 +78,36 @@ const formatDate = (value?: string | null) => {
   });
 };
 
+const toLocalISODate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const parseISODate = (value: string): Date | null => {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(value);
+  if (!match) return null;
+  const date = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+  );
+  if (
+    date.getFullYear() !== Number(match[1]) ||
+    date.getMonth() !== Number(match[2]) - 1 ||
+    date.getDate() !== Number(match[3])
+  )
+    return null;
+  return date;
+};
+
+const formatDDMMYYYY = (value: string) => {
+  const date = parseISODate(value);
+  if (!date) return "";
+  return `${String(date.getDate()).padStart(2, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${date.getFullYear()}`;
+};
+
 const getOfferId = (offer: any) => String(offer?.id || offer?._id || "");
 
 const getImageUrl = (image?: OfferImage) => image?.url || "";
@@ -359,6 +389,47 @@ const OfferPage = () => {
     .offer-page .offer-preview-images img {
       background: ${theme.input};
     }
+    .offer-page .offer-calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+      text-align: center;
+    }
+    .offer-page .offer-calendar-weekday {
+      color: ${theme.muted};
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 0;
+    }
+    .offer-page .offer-calendar-day {
+      min-height: 38px;
+      border: 1px solid ${theme.border};
+      border-radius: 9px;
+      background: ${theme.white};
+      color: ${theme.text};
+      cursor: pointer;
+    }
+    .offer-page .offer-calendar-day.selected {
+      background: ${theme.primary};
+      border-color: ${theme.primary};
+      color: #fff;
+    }
+    .offer-page .offer-calendar-day:disabled {
+      opacity: .3;
+      cursor: not-allowed;
+    }
+    @media (max-width: 640px) {
+      .offer-page .offer-modal {
+        width: calc(100vw - 20px);
+        max-height: 92vh;
+      }
+      .offer-page .offer-modal-footer {
+        flex-wrap: wrap;
+      }
+      .offer-page .offer-modal-footer button {
+        flex: 1 1 42%;
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
       .offer-page *,
       .offer-page *::before,
@@ -398,6 +469,8 @@ const OfferPage = () => {
   const [categoryInput, setCategoryInput] = useState("");
 
   const [organisationSearch, setOrganisationSearch] = useState("");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date());
 
   // --------------------------------------------------
   // FETCH OFFERS
@@ -511,7 +584,7 @@ const OfferPage = () => {
       description: offer.description || "",
       audience: offer.audience,
       expiresAt: offer.expiresAt
-        ? new Date(offer.expiresAt).toLocaleDateString("en-CA")
+        ? toLocalISODate(new Date(offer.expiresAt))
         : "",
       images: (offer.images || []).map((image) => image.fileName),
       categories: offer.categories || [],
@@ -523,6 +596,7 @@ const OfferPage = () => {
     setUploadedImages(offer.images || []);
     setCategoryInput((offer.categories || []).join(", "));
     setOrganisationSearch("");
+    setCalendarMonth(offer.expiresAt ? new Date(offer.expiresAt) : new Date());
 
     setFormOpen(true);
   };
@@ -771,6 +845,85 @@ const OfferPage = () => {
       console.error("SAVE OFFER ERROR:", err);
 
       alert(err?.response?.data?.message || "Unable to save offer.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const calendarDays = (() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    return [
+      ...Array(firstWeekday).fill(null),
+      ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+    ];
+  })();
+
+  const selectExpiryDate = (day: number) => {
+    const selected = new Date(
+      calendarMonth.getFullYear(),
+      calendarMonth.getMonth(),
+      day,
+    );
+    updateForm("expiresAt", toLocalISODate(selected));
+    setCalendarOpen(false);
+  };
+
+  const publishFormOffer = async () => {
+    if (!validateForm()) return;
+    if (
+      !window.confirm(
+        "Publish this offer now? Notifications will be sent to the targeted clients.",
+      )
+    )
+      return;
+
+    try {
+      setSaving(true);
+      const payload = getPayload();
+      let offerId = editingId;
+
+      if (offerId) {
+        await api.patch(`/offers/${offerId}`, payload);
+      } else {
+        const createResponse = await api.post("/offers", payload);
+        const created =
+          createResponse.data?.offer ||
+          createResponse.data?.data?.offer ||
+          createResponse.data?.data ||
+          createResponse.data;
+        offerId =
+          getOfferId(created) || String(createResponse.data?.offerId || "");
+      }
+
+      if (!offerId) {
+        setFormOpen(false);
+        resetForm();
+        await fetchOffers();
+        alert(
+          "Offer saved as a draft, but the server did not return its ID. Publish it from Drafts.",
+        );
+        return;
+      }
+
+      const publishResponse = await api.post(`/offers/${offerId}/publish`, {});
+      const count =
+        publishResponse.data?.notifiedClients ??
+        publishResponse.data?.recipientCount;
+      setFormOpen(false);
+      setPreviewOpen(false);
+      resetForm();
+      setActiveTab("PUBLISHED");
+      await fetchOffers();
+      alert(
+        `Offer published successfully.${count !== undefined ? ` Targeted clients: ${count}.` : ""}`,
+      );
+    } catch (err: any) {
+      console.error("PUBLISH OFFER FROM FORM ERROR:", err);
+      alert(err?.response?.data?.message || "Unable to publish offer.");
+      await fetchOffers();
     } finally {
       setSaving(false);
     }
@@ -1369,17 +1522,40 @@ const OfferPage = () => {
 
               <div className="offer-form-section">
                 <label>Expiry date</label>
-                <input
+                <button
+                  type="button"
                   className="offer-input offer-date-input"
-                  type="date"
-                  min={new Date().toLocaleDateString("en-CA")}
-                  value={form.expiresAt}
-                  onChange={(event) =>
-                    updateForm("expiresAt", event.target.value)
-                  }
-                />
+                  onClick={() => {
+                    const selected = form.expiresAt
+                      ? parseISODate(form.expiresAt)
+                      : null;
+                    setCalendarMonth(selected || new Date());
+                    setCalendarOpen(true);
+                  }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  {form.expiresAt
+                    ? formatDDMMYYYY(form.expiresAt)
+                    : "Select expiry date"}
+                  <span style={{ float: "right" }}>▦</span>
+                </button>
+                {form.expiresAt && (
+                  <button
+                    type="button"
+                    className="offer-text-button"
+                    onClick={() => updateForm("expiresAt", "")}
+                    style={{ marginTop: 7 }}
+                  >
+                    Clear expiry date
+                  </button>
+                )}
                 <small>
-                  Leave empty if the offer does not have an expiry date.
+                  Displayed as DD-MM-YYYY. Leave empty if the offer does not
+                  have an expiry date.
                 </small>
               </div>
             </div>
@@ -1403,6 +1579,134 @@ const OfferPage = () => {
                   : editingId
                     ? "Update draft"
                     : "Save draft"}
+              </button>
+              <button
+                className="offer-primary-button"
+                onClick={publishFormOffer}
+                disabled={saving || uploading}
+              >
+                {saving ? "Publishing..." : "Publish now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EXPIRY CALENDAR */}
+
+      {calendarOpen && (
+        <div
+          className="offer-modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setCalendarOpen(false);
+          }}
+        >
+          <div
+            className="offer-modal offer-calendar-modal"
+            style={{ maxWidth: 420 }}
+          >
+            <div className="offer-modal-header">
+              <div>
+                <h2>Select expiry date</h2>
+                <p>
+                  {calendarMonth.toLocaleDateString("en-IN", {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </p>
+              </div>
+              <button
+                className="offer-close"
+                onClick={() => setCalendarOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="offer-modal-body">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 14,
+                }}
+              >
+                <button
+                  className="offer-secondary-button"
+                  onClick={() =>
+                    setCalendarMonth(
+                      new Date(
+                        calendarMonth.getFullYear(),
+                        calendarMonth.getMonth() - 1,
+                        1,
+                      ),
+                    )
+                  }
+                >
+                  ‹
+                </button>
+                <strong>
+                  {calendarMonth.toLocaleDateString("en-IN", {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </strong>
+                <button
+                  className="offer-secondary-button"
+                  onClick={() =>
+                    setCalendarMonth(
+                      new Date(
+                        calendarMonth.getFullYear(),
+                        calendarMonth.getMonth() + 1,
+                        1,
+                      ),
+                    )
+                  }
+                >
+                  ›
+                </button>
+              </div>
+              <div className="offer-calendar-grid">
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
+                  (day) => (
+                    <span className="offer-calendar-weekday" key={day}>
+                      {day}
+                    </span>
+                  ),
+                )}
+                {calendarDays.map((day, index) => {
+                  if (!day) return <span key={`blank-${index}`} />;
+                  const date = new Date(
+                    calendarMonth.getFullYear(),
+                    calendarMonth.getMonth(),
+                    day,
+                  );
+                  const today = new Date();
+                  today.setHours(0, 0, 0, 0);
+                  const disabled = date < today;
+                  const selected = form.expiresAt === toLocalISODate(date);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      disabled={disabled}
+                      className={`offer-calendar-day ${selected ? "selected" : ""}`}
+                      onClick={() => selectExpiryDate(day)}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                className="offer-secondary-button"
+                style={{ width: "100%", marginTop: 14 }}
+                onClick={() => {
+                  updateForm("expiresAt", "");
+                  setCalendarOpen(false);
+                }}
+              >
+                No expiry date
               </button>
             </div>
           </div>

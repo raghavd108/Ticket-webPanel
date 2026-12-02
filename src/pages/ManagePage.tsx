@@ -4,6 +4,8 @@ import {
   Bell,
   BriefcaseBusiness,
   CalendarDays,
+  ClipboardCheck,
+  FileText,
   ChevronRight,
   Layers,
   MessageSquare,
@@ -94,11 +96,27 @@ const managementItems: ManagementItem[] = [
   },
 
   {
+    title: "Attendance History",
+    description:
+      "Review employee attendance records, check-in times and monthly summaries.",
+    icon: ClipboardCheck,
+    permission: "canManageUsers",
+    path: "/attendance-history",
+  },
+  {
     title: "Company Calendar",
     description: "Manage company holidays and working days.",
     icon: CalendarDays,
     permission: "canManageUsers",
     path: "/calendar",
+  },
+  {
+    title: "Developer Work Reports",
+    description:
+      "Review employee work updates recorded in ticket remarks and filter reports by employee and date range.",
+    icon: FileText,
+    permission: "canManageUsers",
+    path: "/developer-work-reports",
   },
   {
     title: "Designations",
@@ -1043,7 +1061,11 @@ const ManagePage = () => {
                 onChange={setDesignationValue}
                 isSuperAdmin={isSuperAdmin}
                 canManageUsers={canManageUsers}
-                managementLevel={Number(currentUser?.managementLevel ?? 0)}
+                managementLevel={Number(
+                  currentUser?.permissions?.managementLevel ??
+                    currentUser?.managementLevel ??
+                    0,
+                )}
                 allowCreate
               />
             </div>

@@ -168,7 +168,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               style={{
                 color: "#FFFFFF",
               }}
-              className="h-9 w-9 flex items-center justify-center rounded-lg overflow-hidden"
+              className="h-12 w-12 flex items-center justify-center rounded-2xl overflow-hidden"
             >
               <img
                 src="/icon.png"
@@ -182,7 +182,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 style={{ color: theme.ink }}
                 className="text-[15px] font-bold tracking-tight"
               >
-                SP Support
+                SPIC Support
               </h2>
 
               <p style={{ color: theme.muted }} className="text-[10px]">
